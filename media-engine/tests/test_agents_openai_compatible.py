@@ -33,3 +33,58 @@ def test_openai_compatible_parses_fenced_json_and_retries(monkeypatch):
     assert result == TopicChoice(selected_title="A", reason="r")
     assert len(calls) == 2
     assert calls[0]["response_format"] == {"type": "json_object"}
+
+
+def _agents(monkeypatch, **env):
+    for var in ("LLM_PROVIDER", "LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "LLM_NUM_CTX"):
+        monkeypatch.delenv(var, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    return MediaAgents()
+
+
+def test_http_post_wraps_request_and_json_errors(monkeypatch):
+    requests = pytest.importorskip("requests")
+    agents = _agents(monkeypatch)
+
+    def boom(*a, **k):
+        raise requests.ConnectionError("refused")
+
+    monkeypatch.setattr(requests, "post", boom)
+    with pytest.raises(RuntimeError):
+        agents._http_post("http://x", {}, {})
+
+    class BadJson:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            raise ValueError("bad json")
+
+    monkeypatch.setattr(requests, "post", lambda *a, **k: BadJson())
+    with pytest.raises(RuntimeError):
+        agents._http_post("http://x", {}, {})
+
+
+def _capture(agents, monkeypatch):
+    calls = []
+
+    def fake_post(url, headers, payload):
+        calls.append(payload)
+        return _reply('{"selected_title": "A", "reason": "r"}')
+
+    monkeypatch.setattr(agents, "_http_post", fake_post)
+    agents._parse("pick", TopicChoice, effort="low")
+    return calls[0]
+
+
+def test_num_ctx_sent_for_localhost_default(monkeypatch):
+    payload = _capture(_agents(monkeypatch), monkeypatch)
+    assert payload["options"] == {"num_ctx": 8192}
+
+
+def test_num_ctx_not_sent_for_remote_unless_set(monkeypatch):
+    remote = {"LLM_BASE_URL": "https://openrouter.ai/api/v1"}
+    assert "options" not in _capture(_agents(monkeypatch, **remote), monkeypatch)
+    payload = _capture(_agents(monkeypatch, LLM_NUM_CTX="4096", **remote), monkeypatch)
+    assert payload["options"] == {"num_ctx": 4096}

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from urllib.parse import urlparse
 
 from pydantic import BaseModel
 
@@ -47,9 +48,12 @@ class MediaAgents:
     def _http_post(self, url: str, headers: dict, payload: dict) -> dict:
         import requests
 
-        resp = requests.post(url, headers=headers, json=payload, timeout=120)
-        resp.raise_for_status()
-        return resp.json()
+        try:
+            resp = requests.post(url, headers=headers, json=payload, timeout=120)
+            resp.raise_for_status()
+            return resp.json()
+        except (requests.RequestException, ValueError) as exc:
+            raise RuntimeError(f"LLM request failed: {exc}") from exc
 
     def _parse_openai_compatible(self, prompt: str, output_format: type[BaseModel]) -> BaseModel:
         api_key = os.getenv("LLM_API_KEY")
@@ -63,6 +67,10 @@ class MediaAgents:
             "messages": [{"role": "user", "content": full_prompt}],
             "response_format": {"type": "json_object"},
         }
+        num_ctx_env = os.getenv("LLM_NUM_CTX")
+        host = (urlparse(self.base_url).hostname or "").lower()
+        if num_ctx_env or host in ("localhost", "127.0.0.1"):
+            payload["options"] = {"num_ctx": int(num_ctx_env or "8192")}
         headers = {"Content-Type": "application/json"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
