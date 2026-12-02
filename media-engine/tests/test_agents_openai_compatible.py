@@ -9,6 +9,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from agents import MediaAgents, TopicChoice  # noqa: E402
 
 
+def test_default_provider_is_anthropic(monkeypatch):
+    anthropic = pytest.importorskip("anthropic")
+    for var in ("LLM_PROVIDER", "CLAUDE_MODEL", "LLM_MODEL"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    created = []
+    monkeypatch.setattr(anthropic, "Anthropic", lambda *a, **k: created.append(1) or object())
+    agents = MediaAgents()
+    assert agents.provider == "anthropic" and agents.model == "claude-opus-5-5"
+    assert created == [1]
+    monkeypatch.setenv("LLM_MODEL", "qwen2.5:7b")
+    monkeypatch.setenv("CLAUDE_MODEL", "claude-x")
+    assert MediaAgents().model == "claude-x"
+
+
 def _reply(content):
     return {"choices": [{"message": {"content": content}}]}
 
@@ -16,6 +31,7 @@ def _reply(content):
 def test_openai_compatible_parses_fenced_json_and_retries(monkeypatch):
     for var in ("LLM_PROVIDER", "LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY"):
         monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("LLM_PROVIDER", "openai_compatible")
     agents = MediaAgents()
     assert agents.provider == "openai_compatible" and agents.model == "qwen2.5:7b"
     assert agents.base_url == "http://localhost:11434/v1"
@@ -38,6 +54,7 @@ def test_openai_compatible_parses_fenced_json_and_retries(monkeypatch):
 def _agents(monkeypatch, **env):
     for var in ("LLM_PROVIDER", "LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "LLM_NUM_CTX"):
         monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("LLM_PROVIDER", "openai_compatible")
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     return MediaAgents()

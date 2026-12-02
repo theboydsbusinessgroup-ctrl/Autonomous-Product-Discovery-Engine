@@ -25,14 +25,14 @@ class MediaAgents:
     """AI decision layer. Platform I/O is deliberately separated from reasoning."""
 
     def __init__(self) -> None:
-        # Default is a self-hosted OpenAI-compatible server (Ollama); Anthropic is opt-in (paid).
-        self.provider = os.getenv("LLM_PROVIDER", "openai_compatible").strip().lower()
+        # Default is Claude via Anthropic; a self-hosted OpenAI-compatible server (Ollama) is the free opt-in.
+        self.provider = os.getenv("LLM_PROVIDER", "anthropic").strip().lower()
         if self.provider == "anthropic":
-            import anthropic  # lazy: optional dependency
+            import anthropic  # lazy: only imported for this provider
 
             # Reads ANTHROPIC_API_KEY (or an `ant auth login` profile) from the environment.
             self.client = anthropic.Anthropic()
-            self.model = os.getenv("LLM_MODEL") or os.getenv("CLAUDE_MODEL", "claude-opus-5-5")
+            self.model = os.getenv("CLAUDE_MODEL", "claude-opus-5-5")
         elif self.provider == "openai_compatible":
             self.client = None
             self.base_url = os.getenv("LLM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")

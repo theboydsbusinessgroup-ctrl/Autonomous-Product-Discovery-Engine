@@ -45,9 +45,12 @@ storage:
   bucket: "CHANGE_ME"
 
 # LLM provider is set via environment variables (never commit keys):
-#   LLM_PROVIDER=openai_compatible          # default: local Ollama, open source, zero cost
+#   LLM_PROVIDER=anthropic                  # default: Claude
+#   ANTHROPIC_API_KEY=                      # required for the default provider
+#   CLAUDE_MODEL=claude-opus-5-5
+# Free opt-in: local Ollama (open source, zero cost)
+#   LLM_PROVIDER=openai_compatible
 #   LLM_BASE_URL=http://localhost:11434/v1  # run `ollama pull qwen2.5:7b` first
 #   LLM_MODEL=qwen2.5:7b
 #   LLM_API_KEY=                            # optional; Ollama needs none
 # Other OpenAI-compatible hosts: LLM_BASE_URL=https://openrouter.ai/api/v1 + LLM_API_KEY
-# Optional paid path: LLM_PROVIDER=anthropic + ANTHROPIC_API_KEY (+ pip install anthropic)
