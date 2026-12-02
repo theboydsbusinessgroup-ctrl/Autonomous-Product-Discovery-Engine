@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
-import anthropic
 from pydantic import BaseModel
 
 from models import Script, TopicCandidate
@@ -11,6 +11,8 @@ from models import Script, TopicCandidate
 # Server-side refusal fallback: if the primary model declines, the API re-runs
 # the same request on a fallback model it picks by refusal category.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 
 class TopicChoice(BaseModel):
@@ -22,11 +24,59 @@ class MediaAgents:
     """AI decision layer. Platform I/O is deliberately separated from reasoning."""
 
     def __init__(self) -> None:
-        # Reads ANTHROPIC_API_KEY (or an `ant auth login` profile) from the environment.
-        self.client = anthropic.Anthropic()
-        self.model = os.getenv("CLAUDE_MODEL", "claude-opus-5-5")
+        # Default is the free OpenRouter path; Anthropic is opt-in (paid).
+        self.provider = os.getenv("LLM_PROVIDER", "openrouter").strip().lower()
+        if self.provider == "anthropic":
+            import anthropic  # lazy: optional dependency
+
+            # Reads ANTHROPIC_API_KEY (or an `ant auth login` profile) from the environment.
+            self.client = anthropic.Anthropic()
+            self.model = os.getenv("LLM_MODEL") or os.getenv("CLAUDE_MODEL", "claude-opus-5-5")
+        elif self.provider == "openrouter":
+            self.client = None
+            self.model = os.getenv("LLM_MODEL", "openrouter/free")
+        else:
+            raise ValueError(f"Unknown LLM_PROVIDER: {self.provider!r} (use 'openrouter' or 'anthropic')")
 
     def _parse(self, prompt: str, output_format: type[BaseModel], effort: str) -> BaseModel:
+        if self.provider == "anthropic":
+            return self._parse_anthropic(prompt, output_format, effort)
+        return self._parse_openrouter(prompt, output_format)
+
+    def _http_post(self, url: str, headers: dict, payload: dict) -> dict:
+        import requests
+
+        resp = requests.post(url, headers=headers, json=payload, timeout=120)
+        resp.raise_for_status()
+        return resp.json()
+
+    def _parse_openrouter(self, prompt: str, output_format: type[BaseModel]) -> BaseModel:
+        api_key = os.getenv("OPENROUTER_API_KEY")
+        if not api_key:
+            raise RuntimeError("OPENROUTER_API_KEY is not set (free key: https://openrouter.ai/keys)")
+        schema = json.dumps(output_format.model_json_schema())
+        full_prompt = (
+            f"{prompt}\n\nRespond with ONLY a JSON object (no prose, no markdown) "
+            f"that matches this JSON schema:\n{schema}"
+        )
+        payload = {
+            "model": self.model,
+            "messages": [{"role": "user", "content": full_prompt}],
+            "response_format": {"type": "json_object"},
+        }
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        last_error: Exception | None = None
+        for _ in range(2):  # one retry on validation failure
+            data = self._http_post(OPENROUTER_URL, headers, payload)
+            try:
+                text = data["choices"][0]["message"]["content"]
+                text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip(), flags=re.IGNORECASE)
+                return output_format.model_validate_json(text)
+            except (KeyError, IndexError, TypeError, ValueError) as exc:  # ValidationError is a ValueError
+                last_error = exc
+        raise RuntimeError(f"OpenRouter returned no valid output: {last_error}")
+
+    def _parse_anthropic(self, prompt: str, output_format: type[BaseModel], effort: str) -> BaseModel:
         response = self.client.beta.messages.parse(
             model=self.model,
             max_tokens=16000,

@@ -43,3 +43,9 @@ monetization:
 storage:
   provider: s3_compatible
   bucket: "CHANGE_ME"
+
+# LLM provider is set via environment variables (never commit keys):
+#   LLM_PROVIDER=openrouter        # default, free (OpenRouter free key, no charge)
+#   OPENROUTER_API_KEY=...         # get a free key at https://openrouter.ai/keys
+#   LLM_MODEL=openrouter/free      # default free model router
+# Optional paid path: LLM_PROVIDER=anthropic + ANTHROPIC_API_KEY (+ pip install anthropic)
