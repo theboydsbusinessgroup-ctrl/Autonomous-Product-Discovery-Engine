@@ -3,5 +3,5 @@ PyYAML>=6.0
 requests>=2.32.0
 httpx>=0.27.0
 python-dotenv>=1.0.0
-# Optional: only needed when LLM_PROVIDER=anthropic (paid). Default provider is free OpenRouter.
+# Optional: only needed when LLM_PROVIDER=anthropic (paid). Default provider is local Ollama (open source, free).
 # anthropic>=2.14.0

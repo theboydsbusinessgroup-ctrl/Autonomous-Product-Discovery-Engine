@@ -13,16 +13,19 @@ def _reply(content):
     return {"choices": [{"message": {"content": content}}]}
 
 
-def test_openrouter_parses_fenced_json_and_retries(monkeypatch):
-    monkeypatch.delenv("LLM_PROVIDER", raising=False)
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+def test_openai_compatible_parses_fenced_json_and_retries(monkeypatch):
+    for var in ("LLM_PROVIDER", "LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
     agents = MediaAgents()
-    assert agents.provider == "openrouter" and agents.model == "openrouter/free"
+    assert agents.provider == "openai_compatible" and agents.model == "qwen2.5:7b"
+    assert agents.base_url == "http://localhost:11434/v1"
     replies = [_reply("not json"), _reply('```json\n{"selected_title": "A", "reason": "r"}\n```')]
     calls = []
 
     def fake_post(url, headers, payload):
         calls.append(payload)
+        assert url == "http://localhost:11434/v1/chat/completions"
+        assert "Authorization" not in headers
         return replies.pop(0)
 
     monkeypatch.setattr(agents, "_http_post", fake_post)

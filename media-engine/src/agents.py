@@ -12,7 +12,7 @@ from models import Script, TopicCandidate
 # the same request on a fallback model it picks by refusal category.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
-OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+DEFAULT_BASE_URL = "http://localhost:11434/v1"  # local Ollama
 
 
 class TopicChoice(BaseModel):
@@ -24,24 +24,25 @@ class MediaAgents:
     """AI decision layer. Platform I/O is deliberately separated from reasoning."""
 
     def __init__(self) -> None:
-        # Default is the free OpenRouter path; Anthropic is opt-in (paid).
-        self.provider = os.getenv("LLM_PROVIDER", "openrouter").strip().lower()
+        # Default is a self-hosted OpenAI-compatible server (Ollama); Anthropic is opt-in (paid).
+        self.provider = os.getenv("LLM_PROVIDER", "openai_compatible").strip().lower()
         if self.provider == "anthropic":
             import anthropic  # lazy: optional dependency
 
             # Reads ANTHROPIC_API_KEY (or an `ant auth login` profile) from the environment.
             self.client = anthropic.Anthropic()
             self.model = os.getenv("LLM_MODEL") or os.getenv("CLAUDE_MODEL", "claude-opus-5-5")
-        elif self.provider == "openrouter":
+        elif self.provider == "openai_compatible":
             self.client = None
-            self.model = os.getenv("LLM_MODEL", "openrouter/free")
+            self.base_url = os.getenv("LLM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
+            self.model = os.getenv("LLM_MODEL", "qwen2.5:7b")
         else:
-            raise ValueError(f"Unknown LLM_PROVIDER: {self.provider!r} (use 'openrouter' or 'anthropic')")
+            raise ValueError(f"Unknown LLM_PROVIDER: {self.provider!r} (use 'openai_compatible' or 'anthropic')")
 
     def _parse(self, prompt: str, output_format: type[BaseModel], effort: str) -> BaseModel:
         if self.provider == "anthropic":
             return self._parse_anthropic(prompt, output_format, effort)
-        return self._parse_openrouter(prompt, output_format)
+        return self._parse_openai_compatible(prompt, output_format)
 
     def _http_post(self, url: str, headers: dict, payload: dict) -> dict:
         import requests
@@ -50,10 +51,8 @@ class MediaAgents:
         resp.raise_for_status()
         return resp.json()
 
-    def _parse_openrouter(self, prompt: str, output_format: type[BaseModel]) -> BaseModel:
-        api_key = os.getenv("OPENROUTER_API_KEY")
-        if not api_key:
-            raise RuntimeError("OPENROUTER_API_KEY is not set (free key: https://openrouter.ai/keys)")
+    def _parse_openai_compatible(self, prompt: str, output_format: type[BaseModel]) -> BaseModel:
+        api_key = os.getenv("LLM_API_KEY")
         schema = json.dumps(output_format.model_json_schema())
         full_prompt = (
             f"{prompt}\n\nRespond with ONLY a JSON object (no prose, no markdown) "
@@ -64,17 +63,19 @@ class MediaAgents:
             "messages": [{"role": "user", "content": full_prompt}],
             "response_format": {"type": "json_object"},
         }
-        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
         last_error: Exception | None = None
         for _ in range(2):  # one retry on validation failure
-            data = self._http_post(OPENROUTER_URL, headers, payload)
+            data = self._http_post(f"{self.base_url}/chat/completions", headers, payload)
             try:
                 text = data["choices"][0]["message"]["content"]
                 text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip(), flags=re.IGNORECASE)
                 return output_format.model_validate_json(text)
             except (KeyError, IndexError, TypeError, ValueError) as exc:  # ValidationError is a ValueError
                 last_error = exc
-        raise RuntimeError(f"OpenRouter returned no valid output: {last_error}")
+        raise RuntimeError(f"LLM server returned no valid output: {last_error}")
 
     def _parse_anthropic(self, prompt: str, output_format: type[BaseModel], effort: str) -> BaseModel:
         response = self.client.beta.messages.parse(

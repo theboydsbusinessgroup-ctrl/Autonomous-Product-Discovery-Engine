@@ -36,8 +36,8 @@ Discover high-potential topics, generate original long-form videos and short-for
 
 ## Runtime
 
-The initial implementation uses Python for orchestration and FFmpeg for media assembly. The LLM reasoning/content layer is free by default: `LLM_PROVIDER` defaults to `openrouter`, using an OpenRouter free key in `OPENROUTER_API_KEY` (no charge) and the model in `LLM_MODEL` (default `openrouter/free`). The paid Anthropic path is opt-in with `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, and `pip install anthropic`. GitHub Actions is the development/maintenance automation layer; production scheduling should eventually run on a persistent worker or scheduled cloud job rather than depending solely on Actions.
+The initial implementation uses Python for orchestration and FFmpeg for media assembly. The LLM reasoning/content layer is open source and zero cost by default: `LLM_PROVIDER` defaults to `openai_compatible`, pointing at a local Ollama server (`LLM_BASE_URL=http://localhost:11434/v1`, `LLM_MODEL=qwen2.5:7b`, Apache-2.0 open weights). Setup: install Ollama, then `ollama pull qwen2.5:7b`. `LLM_API_KEY` is optional and only sent if set; any OpenAI-compatible endpoint works (e.g. OpenRouter: `LLM_BASE_URL=https://openrouter.ai/api/v1` plus `LLM_API_KEY`). The paid Anthropic path is opt-in with `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, and `pip install anthropic`. GitHub Actions is the development/maintenance automation layer; production scheduling should eventually run on a persistent worker or scheduled cloud job rather than depending solely on Actions.
 
 ## Credentials
 
-Never commit secrets. Use environment variables or a secret manager for the OpenRouter (or optional Anthropic) API key, YouTube/Google OAuth, TikTok, Meta, storage, and any optional media-generation providers.
+Never commit secrets. Use environment variables or a secret manager for the optional LLM API key (`LLM_API_KEY` or `ANTHROPIC_API_KEY`), YouTube/Google OAuth, TikTok, Meta, storage, and any optional media-generation providers.
